@@ -110,6 +110,8 @@ const SCALE = 0.78;
 const BASE_SPEED = 15, EXTRA_SPEED = 18, SPEED_RAMP = 70;
 const SPAWN_Z = -130, DESPAWN_Z = 16, TREE_SPAN = 160, CLOUD_SPAN = 200;
 const BEST_KEY = 'sakuraDashBest';
+const OUTLINE_K = 1.07;      // 描边壳的放大倍率
+const OUTLINE_FAR_Z = -70;   // 比此处更远的障碍关闭描边（雾中不明显，省 draw call）
 
 /* ================= 小工具 ================= */
 const $ = id => document.getElementById(id);
@@ -239,9 +241,10 @@ function toon(color) {
 }
 const OUTLINE_MAT = new THREE.MeshBasicMaterial({ color: 0x4a2a44, side: THREE.BackSide });
 // 描边：背面放大的黑色壳（动漫线条感）
-function outlined(mesh, k = 1.07) {
+function outlined(mesh, k = OUTLINE_K) {
   const o = new THREE.Mesh(mesh.geometry, OUTLINE_MAT);
   o.scale.setScalar(k);
+  o.userData.outline = true;
   mesh.add(o);
   return mesh;
 }
@@ -280,6 +283,29 @@ function heartGeo() {
 const STAR_GEO = starGeo();
 const HEART_GEO = heartGeo();
 const BURST_GEO = new THREE.OctahedronGeometry(0.12);
+
+// 实例化绘制：同一部件的所有实例只需一次 draw，矩阵每帧写入
+const _M = new THREE.Matrix4(), _P = new THREE.Vector3(), _S = new THREE.Vector3();
+const _Q = new THREE.Quaternion(), _E = new THREE.Euler();
+function instanced(geo, mat, count) {
+  const m = new THREE.InstancedMesh(geo, mat, count);
+  m.frustumCulled = false;   // 实例会移动，自动计算的包围球会过期
+  scene.add(m);
+  return m;
+}
+function setInst(mesh, i, x, y, z, s, ry = 0) {
+  _P.set(x, y, z); _E.set(0, ry, 0); _Q.setFromEuler(_E); _S.setScalar(s);
+  mesh.setMatrixAt(i, _M.compose(_P, _Q, _S));
+}
+function flushInst(...meshes) { for (const m of meshes) m.instanceMatrix.needsUpdate = true; }
+
+// 拾取物：星星与心形各一套本体 + 描边壳，实例数由 syncPickups 每帧设定
+const STAR_CAP = 256, HEART_CAP = 64;
+const STAR_BODY = instanced(STAR_GEO, toon('#ffd34d'), STAR_CAP);
+const STAR_SHELL = instanced(STAR_GEO, OUTLINE_MAT, STAR_CAP);
+const HEART_BODY = instanced(HEART_GEO, toon('#ff5c8a'), HEART_CAP);
+const HEART_SHELL = instanced(HEART_GEO, OUTLINE_MAT, HEART_CAP);
+for (const m of [STAR_BODY, STAR_SHELL, HEART_BODY, HEART_SHELL]) m.count = 0;
 
 /* ================= 主角：Q 版学生少女 ================= */
 const hero = new THREE.Group();
@@ -417,51 +443,32 @@ ground.rotation.x = -Math.PI / 2;
 ground.position.z = -50;
 scene.add(ground);
 
-// 樱花树
+// 樱花树：每种部件一个 InstancedMesh（树干 1 次 + 每种树冠颜色各 1 次 draw，共 4 次）
 const TREE_GEO = new THREE.CylinderGeometry(0.18, 0.26, 2.6, 8);
 const CANOPY_GEO = new THREE.SphereGeometry(1, 12, 10);
 const CANOPY = [[0, 3.4, 0, 1.3], [-0.9, 2.8, 0.3, 0.95], [0.9, 2.9, -0.2, 0.95], [0.1, 2.5, 0.95, 0.85], [-0.2, 4.3, -0.2, 0.95]];
 const BLOSSOM = ['#ffb7d5', '#ffd1e6', '#ffc6dd'];
-function buildTree() {
-  const g = new THREE.Group();
-  const trunk = new THREE.Mesh(TREE_GEO, toon('#d9a0a8'));
-  trunk.position.y = 1.3; g.add(trunk);
-  CANOPY.forEach(([x, y, z, r], i) => {
-    const m = new THREE.Mesh(CANOPY_GEO, toon(BLOSSOM[i % 3]));
-    m.position.set(x, y, z); m.scale.setScalar(r); g.add(m);
-  });
-  return g;
-}
+const TREE_PARTS = [
+  { geo: TREE_GEO, mat: toon('#d9a0a8'), dx: 0, dy: 1.3, dz: 0, s: 1 },
+  ...CANOPY.map(([x, y, z, r], i) => ({ geo: CANOPY_GEO, mat: toon(BLOSSOM[i % 3]), dx: x, dy: y, dz: z, s: r })),
+];
 const TREES = [];
 for (const side of [-1, 1]) {
   for (let i = 0; i < 12; i++) {
-    const obj = buildTree();
     const z = -150 + i * (TREE_SPAN / 12) + rand(-2, 2);
-    obj.position.set(side * rand(7.8, 9.6), 0, z);
-    obj.rotation.y = rand(0, 6.28);
-    scene.add(obj);
-    TREES.push({ obj, z });
+    TREES.push({ x: side * rand(7.8, 9.6), z });
   }
 }
+const TREE_MESHES = TREE_PARTS.map(p => instanced(p.geo, p.mat, TREES.length));
 
-// 云
+// 云：10 朵 × 4 个球体合并为一个 InstancedMesh（1 次 draw）
 const CLOUD_GEO = new THREE.SphereGeometry(1, 14, 10);
+const CLOUD_PARTS = [[0, 0, 0, 1.6], [1.5, -0.2, 0.2, 1.2], [-1.4, -0.3, 0, 1.2], [0.5, 0.7, 0, 1.1]];
 const CLOUDS = [];
-function buildCloud() {
-  const g = new THREE.Group();
-  const mat = toon('#ffffff');
-  [[0, 0, 0, 1.6], [1.5, -0.2, 0.2, 1.2], [-1.4, -0.3, 0, 1.2], [0.5, 0.7, 0, 1.1]].forEach(([x, y, z, r]) => {
-    const m = new THREE.Mesh(CLOUD_GEO, mat);
-    m.position.set(x, y, z); m.scale.setScalar(r); g.add(m);
-  });
-  return g;
-}
 for (let i = 0; i < 10; i++) {
-  const obj = buildCloud();
-  obj.position.set((i % 2 ? 1 : -1) * rand(11, 24), rand(7, 12), rand(-180, 10));
-  scene.add(obj);
-  CLOUDS.push({ obj, z: obj.position.z });
+  CLOUDS.push({ x: (i % 2 ? 1 : -1) * rand(11, 24), y: rand(7, 12), z: rand(-180, 10) });
 }
+const CLOUD_MESH = instanced(CLOUD_GEO, toon('#ffffff'), CLOUDS.length * CLOUD_PARTS.length);
 
 // 太阳（远处光晕）
 const sunSprite = new THREE.Sprite(new THREE.SpriteMaterial({
@@ -545,22 +552,33 @@ function buildBeam() {
 function placeObs(type, mesh, x, z, box) {
   mesh.position.set(x, 0, z);
   scene.add(mesh);
-  OBS.push({ type, mesh, x, z, w: box.w, d: box.d, bottom: box.bottom, top: box.top, dead: false });
+  const shells = [];
+  mesh.traverse(c => { if (c.userData.outline) shells.push(c); });
+  OBS.push({ type, mesh, shells, outlineOn: null, x, z, w: box.w, d: box.d, bottom: box.bottom, top: box.top, dead: false });
 }
 const addFence = (lane, z) => placeObs('fence', buildFence(), LANES[lane], z, { w: 1.9, d: 0.3, bottom: 0, top: 1.12 });
 const addCrate = (lane, z) => placeObs('crate', buildCrate(), LANES[lane], z, { w: 1.8, d: 1.4, bottom: 0, top: 2.1 });
 const addBeam = z => placeObs('beam', buildBeam(), 0, z, { w: 8.6, d: 0.5, bottom: 1.5, top: 2.35 });
 
 function addCoin(x, y, z) {
-  const m = outlined(new THREE.Mesh(STAR_GEO, toon('#ffd34d')));
-  m.position.set(x, y, z); scene.add(m);
-  COINS.push({ mesh: m, x, y, z, got: false });
+  if (COINS.length >= STAR_CAP) return;
+  COINS.push({ x, y, z, got: false });
 }
 function addHeart(x, z) {
-  const y = 1.0;
-  const m = outlined(new THREE.Mesh(HEART_GEO, toon('#ff5c8a')));
-  m.position.set(x, y, z); scene.add(m);
-  HEARTS.push({ mesh: m, x, y, z, got: false });
+  if (HEARTS.length >= HEART_CAP) return;
+  HEARTS.push({ x, y: 1.0, z, got: false });
+}
+// 每帧把拾取物的位置、浮动与旋转写入实例矩阵（碰撞仍使用逻辑坐标）
+function syncPickups(arr, body, shell, cap) {
+  const n = Math.min(arr.length, cap);
+  for (let i = 0; i < n; i++) {
+    const o = arr[i];
+    const y = o.y + Math.sin(T * 3 + o.z * 0.3) * 0.1;
+    setInst(body, i, o.x, y, o.z, 1, T * 2.6);
+    setInst(shell, i, o.x, y, o.z, OUTLINE_K, T * 2.6);
+  }
+  body.count = shell.count = n;
+  flushInst(body, shell);
 }
 function coinLine(lane, z) {
   for (let i = 0; i < 7; i++) addCoin(LANES[lane], 0.9, z - i * 1.5);
@@ -609,10 +627,10 @@ function spawnRow(z) {
 }
 
 function clearWorld() {
-  for (const arr of [OBS, COINS, HEARTS]) {
-    arr.forEach(o => scene.remove(o.mesh));
-    arr.length = 0;
-  }
+  OBS.forEach(o => scene.remove(o.mesh));
+  OBS.length = 0;
+  COINS.length = 0;     // 拾取物为实例化绘制，下一帧 syncPickups 会更新计数
+  HEARTS.length = 0;
   BURSTS.forEach(b => scene.remove(b.m));
   BURSTS.length = 0;
 }
@@ -622,13 +640,13 @@ function moveWorld(dz) {
     for (let i = arr.length - 1; i >= 0; i--) {
       const o = arr[i];
       o.z += dz;
-      o.mesh.position.z = o.z;
-      if (arr !== OBS) {
-        o.mesh.rotation.y = T * 2.6;
-        o.mesh.position.y = o.y + Math.sin(T * 3 + o.z * 0.3) * 0.1;
+      if (arr === OBS) {
+        o.mesh.position.z = o.z;
+        const on = o.z > OUTLINE_FAR_Z;   // 远处障碍关闭描边
+        if (on !== o.outlineOn) { o.outlineOn = on; for (const s of o.shells) s.visible = on; }
       }
       if (o.dead || o.got || o.z > DESPAWN_Z) {
-        scene.remove(o.mesh);
+        if (arr === OBS) scene.remove(o.mesh);
         arr.splice(i, 1);
       }
     }
@@ -924,13 +942,18 @@ function updateDecor(dz, dt) {
   for (const t of TREES) {
     t.z += dz;
     if (t.z > DESPAWN_Z) t.z -= TREE_SPAN;
-    t.obj.position.z = t.z;
   }
+  TREE_PARTS.forEach((p, k) => {
+    TREES.forEach((t, i) => setInst(TREE_MESHES[k], i, t.x + p.dx, p.dy, t.z + p.dz, p.s));
+    flushInst(TREE_MESHES[k]);
+  });
   for (const c of CLOUDS) {
     c.z += dz * 0.5;
     if (c.z > DESPAWN_Z) c.z -= CLOUD_SPAN;
-    c.obj.position.z = c.z;
   }
+  CLOUDS.forEach((c, i) => CLOUD_PARTS.forEach(([x, y, z, r], j) =>
+    setInst(CLOUD_MESH, i * CLOUD_PARTS.length + j, c.x + x, c.y + y, c.z + z, r)));
+  flushInst(CLOUD_MESH);
   groundTex.offset.y = (groundTex.offset.y + dz / 10) % 1;  // 纹理可平铺，取模避免长时间运行后精度漂移
   updatePetals(dt, dz);
 }
@@ -972,6 +995,8 @@ function frame(now) {
   updateDecor(dz, sdt);
   updateBursts(sdt, dz);
   updateCamera(sdt, runSpeed);
+  syncPickups(COINS, STAR_BODY, STAR_SHELL, STAR_CAP);
+  syncPickups(HEARTS, HEART_BODY, HEART_SHELL, HEART_CAP);
 
   hudT += dt;
   if (hudT > 0.1) { hudT = 0; updateHUD(); }
