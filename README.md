@@ -7,5 +7,6 @@ Open `index.html` in a modern browser.
 - Arrows / A D: change lane
 - Up / W / Space: jump (double jump)
 - Down / S: slide under beams
-- P / Esc: pause
+- P / Esc: pause (also pauses when the window loses focus)
+- M: mute / unmute (saved in the browser)
 - Touch: swipe left/right/up/down, tap to jump
