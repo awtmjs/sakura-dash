@@ -847,10 +847,12 @@ function confirmKey() {
 }
 addEventListener('keydown', e => {
   const k = e.code;
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
+  // 焦点在按钮上时交给浏览器处理 Enter/Space（触发 click），否则会被这里吞掉
+  const onButton = e.target instanceof HTMLButtonElement;
+  if (!onButton && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
   if (state !== 'playing') {
-    if ((k === 'Enter' || k === 'Space') && !e.repeat) { e.preventDefault(); confirmKey(); }
-    else if ((k === 'KeyP' || k === 'Escape') && state === 'paused') resumeGame();
+    if ((k === 'Enter' || k === 'Space') && !e.repeat) { if (!onButton) { e.preventDefault(); confirmKey(); } }
+    else if ((k === 'KeyP' || k === 'Escape') && state === 'paused' && !e.repeat) resumeGame();
     else if (k === 'KeyR' && !e.repeat && state !== 'menu') startGame();
     return;
   }
@@ -859,7 +861,7 @@ addEventListener('keydown', e => {
     case 'ArrowRight': case 'KeyD': changeLane(1); break;
     case 'ArrowUp': case 'KeyW': case 'Space': if (!e.repeat) jump(); break;
     case 'ArrowDown': case 'KeyS': if (!e.repeat) slide(); break;
-    case 'KeyP': case 'Escape': pauseGame(); break;
+    case 'KeyP': case 'Escape': if (!e.repeat) pauseGame(); break;
     case 'KeyR': if (!e.repeat) startGame(); break;
   }
 });
