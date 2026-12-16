@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>樱花跑酷 · Sakura Dash</title>
 <meta name="claude:search" content="A cute anime-style endless runner (parkour) demo built with Three.js. Run through pastel sakura streets, switch lanes, jump, and slide under beams to collect golden stars and hearts. Works with keyboard or swipes. Also known as a chibi runner or a Subway Surfers-style game.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -15,7 +15,9 @@ html,body{margin:0;height:100%;overflow:hidden;background:#ffd6ea;touch-action:n
 #hud.on{display:flex}
 .chip{background:rgba(255,255,255,.9);border-radius:999px;padding:6px 14px;font-weight:900;font-size:15px;color:#8a3b66;box-shadow:0 3px 0 #ffb3d1;white-space:nowrap;font-family:inherit}
 #shield{display:none;background:#c9f7ff;color:#1f6f80;box-shadow:0 3px 0 #7fdcec}
-#btnPause{margin-left:auto;pointer-events:auto;border:0;cursor:pointer;padding:6px 16px}
+#btnMute{margin-left:auto;pointer-events:auto;border:0;cursor:pointer;padding:6px 14px}
+#btnPause{pointer-events:auto;border:0;cursor:pointer;padding:6px 16px}
+#fatal{z-index:9}
 .overlay{position:fixed;inset:0;display:flex;overflow-y:auto;background:rgba(255,238,247,.42);backdrop-filter:blur(3px);z-index:5;padding:34px 16px 16px}
 .overlay.hidden{display:none}
 .card{position:relative;margin:auto;max-width:min(440px,92vw);width:100%;text-align:center;background:linear-gradient(180deg,#fffafd,#ffe6f2);border:4px solid #fff;border-radius:30px;box-shadow:0 10px 0 #ffb3d1,0 22px 50px rgba(255,110,160,.35);padding:30px 28px 24px}
@@ -54,10 +56,18 @@ kbd{background:#fff;border-radius:6px;padding:1px 6px;box-shadow:0 2px 0 #ffb3d1
   <div class="chip" id="coins">⭐ 0</div>
   <div class="chip" id="best">最高 0</div>
   <div class="chip" id="shield">🛡️ 护盾</div>
+  <button class="chip" id="btnMute" aria-label="静音">🔊</button>
   <button class="chip" id="btnPause" aria-label="暂停">❚❚</button>
 </div>
 <div id="flash"></div>
 <div id="toast"></div>
+
+<div class="overlay hidden" id="fatal">
+  <div class="card">
+    <h2>游戏加载失败</h2>
+    <p class="sub" id="fatalMsg">请检查网络连接后刷新页面</p>
+  </div>
+</div>
 
 <div class="overlay" id="menu">
   <div class="card">
@@ -68,7 +78,7 @@ kbd{background:#fff;border-radius:6px;padding:1px 6px;box-shadow:0 2px 0 #ffb3d1
       <kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> 换道<br>
       <kbd>↑</kbd> / <kbd>Space</kbd> 跳跃（可二段跳）<br>
       <kbd>↓</kbd> / <kbd>S</kbd> 滑行，钻过横杆<br>
-      <kbd>P</kbd> 暂停　｜　手机：左右滑换道 · 上滑跳 · 下滑滑行 · 点击跳
+      <kbd>P</kbd> 暂停　<kbd>M</kbd> 静音　｜　手机：左右滑换道 · 上滑跳 · 下滑滑行 · 点击跳
     </div>
     <p class="tip">⭐ 金星加分　💗 爱心获得护盾（可挡一次撞击）</p>
   </div>
@@ -99,6 +109,16 @@ kbd{background:#fff;border-radius:6px;padding:1px 6px;box-shadow:0 2px 0 #ffb3d1
   </div>
 </div>
 
+<script>
+// 游戏模块（three.js 从 CDN 加载）若加载失败或初始化出错，超时后给出提示，
+// 而不是让菜单按钮静默失效
+window.showFatal = msg => {
+  if (msg) document.getElementById('fatalMsg').textContent = msg;
+  document.getElementById('fatal').classList.remove('hidden');
+};
+setTimeout(() => { if (!window.__sakuraReady) window.showFatal(); }, 15000);
+</script>
+
 <script type="module">
 import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
 
@@ -109,7 +129,7 @@ const STAND_H = 1.65, SLIDE_H = 0.85, HALF_W = 0.4, HALF_D = 0.35;
 const SCALE = 0.78;
 const BASE_SPEED = 15, EXTRA_SPEED = 18, SPEED_RAMP = 70;
 const SPAWN_Z = -130, DESPAWN_Z = 16, TREE_SPAN = 160, CLOUD_SPAN = 200;
-const BEST_KEY = 'sakuraDashBest';
+const BEST_KEY = 'sakuraDashBest', MUTE_KEY = 'sakuraDashMuted';
 
 /* ================= 小工具 ================= */
 const $ = id => document.getElementById(id);
@@ -120,6 +140,7 @@ const ease = (o, k, target, f) => { o[k] += (target - o[k]) * f; };
 
 const UI = {
   hud: $('hud'), score: $('score'), dist: $('dist'), coins: $('coins'), best: $('best'), shield: $('shield'),
+  mute: $('btnMute'),
   menu: $('menu'), pause: $('pause'), over: $('over'), flash: $('flash'), toast: $('toast'),
   oScore: $('oScore'), oDist: $('oDist'), oCoins: $('oCoins'), oBest: $('oBest'), overMsg: $('overMsg')
 };
@@ -131,6 +152,8 @@ let shake = 0, spawnAcc = 0, nextGap = 14, hudT = 0, overAt = -1, lastFree = 1;
 let camDist = 7.2;
 let best = 0;
 try { best = Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) {}
+let muted = false;
+try { muted = localStorage.getItem(MUTE_KEY) === '1'; } catch (e) {}
 
 const P = {};
 function resetPlayer() {
@@ -145,8 +168,16 @@ const speedNow = () => BASE_SPEED + Math.min(EXTRA_SPEED, P.distance / SPEED_RAM
 const rowGap = () => Math.max(0.42 * speedNow(), 13 - Math.min(1, P.distance / 1000) * 2.5 + Math.random() * 4.5);
 
 /* ================= 渲染器与场景 ================= */
-const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
+let renderer;
+try {
+  renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
+} catch (e) {
+  window.showFatal('当前浏览器无法启用 WebGL，请换一个浏览器或开启硬件加速');
+  throw e;
+}
 renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// 显卡上下文丢失（如切换标签页、驱动重置）时暂停，恢复后由 three.js 自动重建资源
+renderer.domElement.addEventListener('webglcontextlost', e => { e.preventDefault(); pauseGame(); });
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
@@ -699,6 +730,7 @@ function checkCollisions() {
     h.got = true;
     burst(h.x, h.y, h.z, '#ff5c8a');
     if (!P.shield) { P.shield = true; toast('护盾！'); }
+    else { P.coins++; toast('护盾已满 +⭐'); }   // 已有护盾：转为一颗金星，避免白拿
     beep(600, 1200, 0.25, 'triangle', 0.07);
   }
 }
@@ -742,8 +774,10 @@ function changeLane(d) {
 /* ================= 音效（WebAudio 合成） ================= */
 let AC = null;
 function beep(f0, f1, dur, type = 'square', vol = 0.06) {
+  if (muted) return;
   try {
     AC = AC || new (window.AudioContext || window.webkitAudioContext)();
+    if (AC.state === 'suspended') AC.resume().catch(() => {});
     const t0 = AC.currentTime;
     const o = AC.createOscillator(), g = AC.createGain();
     o.type = type;
@@ -775,6 +809,13 @@ function updateHUD() {
   UI.coins.textContent = '⭐ ' + P.coins;
   UI.best.textContent = '最高 ' + Math.max(best, sc);
   UI.shield.style.display = P.shield ? 'inline-block' : 'none';
+  UI.mute.textContent = muted ? '🔇' : '🔊';
+  UI.mute.setAttribute('aria-label', muted ? '取消静音' : '静音');
+}
+function setMuted(v) {
+  muted = v;
+  try { localStorage.setItem(MUTE_KEY, v ? '1' : '0'); } catch (e) {}
+  updateHUD();
 }
 
 /* ================= 流程 ================= */
@@ -838,6 +879,7 @@ bind('btnRetry', retry);
 bind('btnRestart', startGame);
 bind('btnResume', resumeGame);
 bind('btnPause', () => (state === 'paused' ? resumeGame() : pauseGame()));
+bind('btnMute', () => setMuted(!muted));
 
 /* ================= 输入 ================= */
 function confirmKey() {
@@ -848,6 +890,7 @@ function confirmKey() {
 addEventListener('keydown', e => {
   const k = e.code;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
+  if (k === 'KeyM' && !e.repeat) { setMuted(!muted); return; }
   if (state !== 'playing') {
     if ((k === 'Enter' || k === 'Space') && !e.repeat) { e.preventDefault(); confirmKey(); }
     else if ((k === 'KeyP' || k === 'Escape') && state === 'paused') resumeGame();
@@ -881,6 +924,8 @@ addEventListener('pointerup', e => {
   else slide();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+// 切换到其他窗口（alt-tab）时也暂停，避免没看屏幕时被撞死
+addEventListener('blur', pauseGame);
 
 /* ================= 相机与窗口 ================= */
 function resize() {
@@ -969,6 +1014,7 @@ function frame(now) {
   renderer.render(scene, camera);
 }
 updateHUD();
+window.__sakuraReady = true;   // 告诉外层兜底脚本：模块已正常初始化
 requestAnimationFrame(frame);
 </script>
 </body>
