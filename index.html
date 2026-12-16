@@ -2,7 +2,7 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>樱花跑酷 · Sakura Dash</title>
 <meta name="claude:search" content="A cute anime-style endless runner (parkour) demo built with Three.js. Run through pastel sakura streets, switch lanes, jump, and slide under beams to collect golden stars and hearts. Works with keyboard or swipes. Also known as a chibi runner or a Subway Surfers-style game.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -129,6 +129,7 @@ let state = 'menu';          // menu | playing | paused | over
 let T = 0;                   // 累计时间（仅推进未暂停时）
 let shake = 0, spawnAcc = 0, nextGap = 14, hudT = 0, overAt = -1, lastFree = 1;
 let camDist = 7.2;
+let needsRender = true;      // 暂停时只在窗口尺寸变化后重绘一次
 let best = 0;
 try { best = Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) {}
 
@@ -423,10 +424,10 @@ const CANOPY = [[0, 3.4, 0, 1.3], [-0.9, 2.8, 0.3, 0.95], [0.9, 2.9, -0.2, 0.95]
 const BLOSSOM = ['#ffb7d5', '#ffd1e6', '#ffc6dd'];
 function buildTree() {
   const g = new THREE.Group();
-  const trunk = outlined(new THREE.Mesh(TREE_GEO, toon('#d9a0a8')));
+  const trunk = new THREE.Mesh(TREE_GEO, toon('#d9a0a8'));
   trunk.position.y = 1.3; g.add(trunk);
   CANOPY.forEach(([x, y, z, r], i) => {
-    const m = outlined(new THREE.Mesh(CANOPY_GEO, toon(BLOSSOM[i % 3])));
+    const m = new THREE.Mesh(CANOPY_GEO, toon(BLOSSOM[i % 3]));
     m.position.set(x, y, z); m.scale.setScalar(r); g.add(m);
   });
   return g;
@@ -778,7 +779,13 @@ function updateHUD() {
 }
 
 /* ================= 流程 ================= */
+// 把本局分数并入最高分并写入存储（不只在死亡时保存）
+function commitBest() {
+  best = Math.max(best, score());
+  try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {}
+}
 function startGame() {
+  commitBest();
   clearWorld();
   resetPlayer();
   model.rotation.set(0, 0, 0);
@@ -797,6 +804,7 @@ function startGame() {
 }
 function pauseGame() {
   if (state !== 'playing') return;
+  commitBest();
   state = 'paused';
   UI.pause.classList.remove('hidden');
 }
@@ -809,10 +817,7 @@ function gameOver(o) {
   state = 'over';
   overAt = performance.now();
   const sc = score();
-  if (sc > best) {
-    best = sc;
-    try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {}
-  }
+  commitBest();
   UI.oScore.textContent = sc;
   UI.oDist.textContent = Math.floor(P.distance) + 'm';
   UI.oCoins.textContent = P.coins;
@@ -849,7 +854,9 @@ addEventListener('keydown', e => {
   const k = e.code;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
   if (state !== 'playing') {
-    if ((k === 'Enter' || k === 'Space') && !e.repeat) { e.preventDefault(); confirmKey(); }
+    // 焦点在按钮上时交给浏览器原生 click，否则 Enter 会在暂停页被当成"继续"
+    const onButton = e.target instanceof HTMLButtonElement;
+    if ((k === 'Enter' || k === 'Space') && !e.repeat && !onButton) { e.preventDefault(); confirmKey(); }
     else if ((k === 'KeyP' || k === 'Escape') && state === 'paused') resumeGame();
     else if (k === 'KeyR' && !e.repeat && state !== 'menu') startGame();
     return;
@@ -881,11 +888,13 @@ addEventListener('pointerup', e => {
   else slide();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+addEventListener('pagehide', commitBest);
 
 /* ================= 相机与窗口 ================= */
 function resize() {
   const w = innerWidth, h = innerHeight, a = w / h;
   renderer.setSize(w, h);
+  needsRender = true;
   camera.aspect = a;
   camera.updateProjectionMatrix();
   // 竖屏时拉远镜头，保证三条车道都在画面内
@@ -922,7 +931,7 @@ function updateDecor(dz, dt) {
     if (c.z > DESPAWN_Z) c.z -= CLOUD_SPAN;
     c.obj.position.z = c.z;
   }
-  groundTex.offset.y += dz / 10;
+  groundTex.offset.y = (groundTex.offset.y + dz / 10) % 1;  // 纹理可平铺，取模避免长时间运行后精度漂移
   updatePetals(dt, dz);
 }
 
@@ -966,7 +975,11 @@ function frame(now) {
 
   hudT += dt;
   if (hudT > 0.1) { hudT = 0; updateHUD(); }
-  renderer.render(scene, camera);
+  // 暂停时画面静止，跳过渲染；画布会保留最后一帧
+  if (state !== 'paused' || needsRender) {
+    renderer.render(scene, camera);
+    needsRender = false;
+  }
 }
 updateHUD();
 requestAnimationFrame(frame);
