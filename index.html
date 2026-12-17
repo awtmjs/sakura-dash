@@ -68,7 +68,8 @@ kbd{background:#fff;border-radius:6px;padding:1px 6px;box-shadow:0 2px 0 #ffb3d1
       <kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> 换道<br>
       <kbd>↑</kbd> / <kbd>Space</kbd> 跳跃（可二段跳）<br>
       <kbd>↓</kbd> / <kbd>S</kbd> 滑行，钻过横杆<br>
-      <kbd>P</kbd> 暂停　｜　手机：左右滑换道 · 上滑跳 · 下滑滑行 · 点击跳
+      <kbd>P</kbd> 暂停　<kbd>R</kbd> 重新开始　<kbd>Enter</kbd> 开始 / 重试<br>
+      手机：左右滑换道 · 上滑跳 · 下滑滑行 · 点击跳
     </div>
     <p class="tip">⭐ 金星加分　💗 爱心获得护盾（可挡一次撞击）</p>
   </div>
@@ -130,7 +131,10 @@ let T = 0;                   // 累计时间（仅推进未暂停时）
 let shake = 0, spawnAcc = 0, nextGap = 14, hudT = 0, overAt = -1, lastFree = 1;
 let camDist = 7.2;
 let best = 0;
-try { best = Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) {}
+try {
+  const saved = Number(localStorage.getItem(BEST_KEY));
+  best = Number.isFinite(saved) && saved >= 0 ? saved : 0;   // 忽略被篡改/损坏的值
+} catch (e) {}
 
 const P = {};
 function resetPlayer() {
@@ -416,32 +420,62 @@ ground.rotation.x = -Math.PI / 2;
 ground.position.z = -50;
 scene.add(ground);
 
-// 樱花树
+// 樱花树：24 棵树的所有部件用 InstancedMesh 合并，每种颜色一组（树干 + 三色花冠），
+// 连同描边壳共 8 个 draw call，替代原来约 288 个独立 Mesh
 const TREE_GEO = new THREE.CylinderGeometry(0.18, 0.26, 2.6, 8);
 const CANOPY_GEO = new THREE.SphereGeometry(1, 12, 10);
 const CANOPY = [[0, 3.4, 0, 1.3], [-0.9, 2.8, 0.3, 0.95], [0.9, 2.9, -0.2, 0.95], [0.1, 2.5, 0.95, 0.85], [-0.2, 4.3, -0.2, 0.95]];
 const BLOSSOM = ['#ffb7d5', '#ffd1e6', '#ffc6dd'];
-function buildTree() {
-  const g = new THREE.Group();
-  const trunk = outlined(new THREE.Mesh(TREE_GEO, toon('#d9a0a8')));
-  trunk.position.y = 1.3; g.add(trunk);
-  CANOPY.forEach(([x, y, z, r], i) => {
-    const m = outlined(new THREE.Mesh(CANOPY_GEO, toon(BLOSSOM[i % 3])));
-    m.position.set(x, y, z); m.scale.setScalar(r); g.add(m);
-  });
-  return g;
+const TREE_N = 24;
+const TREES = [];          // { x, z, ry }：每棵树的世界位置（z 随场景滚动）
+const treeBuckets = [];    // { body, shell, locals }
+const SHELL_K = new THREE.Matrix4().makeScale(1.07, 1.07, 1.07);   // 与 outlined() 默认描边比例一致
+const _rootM = new THREE.Matrix4(), _partM = new THREE.Matrix4(), _shellM = new THREE.Matrix4();
+
+function addTreeBucket(geo, color, locals) {
+  const count = TREE_N * locals.length;
+  const body = new THREE.InstancedMesh(geo, toon(color), count);
+  const shell = new THREE.InstancedMesh(geo, OUTLINE_MAT, count);
+  body.frustumCulled = shell.frustumCulled = false;   // 实例会移动，不能用创建时的包围球裁剪
+  scene.add(body, shell);
+  treeBuckets.push({ body, shell, locals });
 }
-const TREES = [];
-for (const side of [-1, 1]) {
-  for (let i = 0; i < 12; i++) {
-    const obj = buildTree();
-    const z = -150 + i * (TREE_SPAN / 12) + rand(-2, 2);
-    obj.position.set(side * rand(7.8, 9.6), 0, z);
-    obj.rotation.y = rand(0, 6.28);
-    scene.add(obj);
-    TREES.push({ obj, z });
+const trunkLocal = new THREE.Matrix4().makeTranslation(0, 1.3, 0);
+addTreeBucket(TREE_GEO, '#d9a0a8', [trunkLocal]);
+for (let c = 0; c < 3; c++) {
+  const locals = CANOPY.filter((_, i) => i % 3 === c).map(([x, y, z, r]) =>
+    new THREE.Matrix4().compose(new THREE.Vector3(x, y, z), new THREE.Quaternion(), new THREE.Vector3(r, r, r)));
+  addTreeBucket(CANOPY_GEO, BLOSSOM[c], locals);
+}
+
+function placeTrees() {
+  for (const b of treeBuckets) {
+    for (let i = 0; i < TREE_N; i++) {
+      const t = TREES[i];
+      _rootM.makeRotationY(t.ry).setPosition(t.x, 0, t.z);
+      for (let j = 0; j < b.locals.length; j++) {
+        const idx = i * b.locals.length + j;
+        _partM.multiplyMatrices(_rootM, b.locals[j]);
+        b.body.setMatrixAt(idx, _partM);
+        _shellM.multiplyMatrices(_partM, SHELL_K);
+        b.shell.setMatrixAt(idx, _shellM);
+      }
+    }
+    b.body.instanceMatrix.needsUpdate = true;
+    b.shell.instanceMatrix.needsUpdate = true;
   }
 }
+
+for (const side of [-1, 1]) {
+  for (let i = 0; i < 12; i++) {
+    TREES.push({
+      x: side * rand(7.8, 9.6),
+      z: -150 + i * (TREE_SPAN / 12) + rand(-2, 2),
+      ry: rand(0, 6.28)
+    });
+  }
+}
+placeTrees();
 
 // 云
 const CLOUD_GEO = new THREE.SphereGeometry(1, 14, 10);
@@ -488,6 +522,7 @@ const petals = new THREE.Points(petalGeo, new THREE.PointsMaterial({
 scene.add(petals);
 
 function updatePetals(dt, dz) {
+  if (dt <= 0 && dz === 0) return;   // 暂停时花瓣静止，不必重新上传顶点缓冲
   const arr = petalGeo.attributes.position.array;
   for (let i = 0; i < PETAL_N; i++) {
     const j = i * 3;
@@ -551,15 +586,15 @@ const addCrate = (lane, z) => placeObs('crate', buildCrate(), LANES[lane], z, { 
 const addBeam = z => placeObs('beam', buildBeam(), 0, z, { w: 8.6, d: 0.5, bottom: 1.5, top: 2.35 });
 
 function addCoin(x, y, z) {
-  const m = outlined(new THREE.Mesh(STAR_GEO, toon('#ffd34d')));
+  const m = POOL.coin.pop() || outlined(new THREE.Mesh(STAR_GEO, toon('#ffd34d')));
   m.position.set(x, y, z); scene.add(m);
-  COINS.push({ mesh: m, x, y, z, got: false });
+  COINS.push({ mesh: m, x, y, z, got: false, kind: 'coin' });
 }
 function addHeart(x, z) {
   const y = 1.0;
-  const m = outlined(new THREE.Mesh(HEART_GEO, toon('#ff5c8a')));
+  const m = POOL.heart.pop() || outlined(new THREE.Mesh(HEART_GEO, toon('#ff5c8a')));
   m.position.set(x, y, z); scene.add(m);
-  HEARTS.push({ mesh: m, x, y, z, got: false });
+  HEARTS.push({ mesh: m, x, y, z, got: false, kind: 'heart' });
 }
 function coinLine(lane, z) {
   for (let i = 0; i < 7; i++) addCoin(LANES[lane], 0.9, z - i * 1.5);
@@ -567,6 +602,12 @@ function coinLine(lane, z) {
 function coinArc(lane, z) {
   const offs = [-4, -2, 0, 2, 4], ys = [0.9, 1.5, 2.0, 1.5, 0.9];
   offs.forEach((o, i) => addCoin(LANES[lane], ys[i], z + o));
+}
+
+// 记录本排空出的车道中，离上一排最近的那条（供下一排的“相邻换道”约束使用）
+function nearestFree(occ) {
+  const free = [0, 1, 2].filter(i => !occ[i]);
+  return free.sort((x, y) => Math.abs(x - lastFree) - Math.abs(y - lastFree))[0];
 }
 
 // 一行障碍：保证至少有一条可通行的路
@@ -578,6 +619,7 @@ function spawnRow(z) {
     coinLine(rndLane(), z);
   } else if (r < 0.4) {
     const a = rndLane(); occ[a] = true; addFence(a, z);
+    lastFree = nearestFree(occ);
     if (Math.random() < 0.85) coinArc(a, z);
   } else if (r < 0.6) {
     // 空车道与上一排相邻，保证玩家有时间换道
@@ -599,6 +641,7 @@ function spawnRow(z) {
     const b = (a + 1 + Math.floor(Math.random() * 2)) % 3;
     occ[a] = occ[b] = true;
     addFence(a, z); addCrate(b, z);
+    lastFree = nearestFree(occ);
     if (Math.random() < 0.85) coinArc(a, z);
   }
   if (Math.random() < 0.13) {
@@ -607,12 +650,19 @@ function spawnRow(z) {
   }
 }
 
+// 对象池：金星、爱心、爆散粒子用完后回收复用，减少每次拾取时的 Mesh 创建与 GC
+const POOL = { coin: [], heart: [], burst: [] };
+function retire(o) {
+  scene.remove(o.mesh);
+  if (o.kind) POOL[o.kind].push(o.mesh);
+}
+
 function clearWorld() {
   for (const arr of [OBS, COINS, HEARTS]) {
-    arr.forEach(o => scene.remove(o.mesh));
+    arr.forEach(retire);
     arr.length = 0;
   }
-  BURSTS.forEach(b => scene.remove(b.m));
+  BURSTS.forEach(b => { scene.remove(b.m); POOL.burst.push(b.m); });
   BURSTS.length = 0;
 }
 
@@ -627,7 +677,7 @@ function moveWorld(dz) {
         o.mesh.position.y = o.y + Math.sin(T * 3 + o.z * 0.3) * 0.1;
       }
       if (o.dead || o.got || o.z > DESPAWN_Z) {
-        scene.remove(o.mesh);
+        retire(o);
         arr.splice(i, 1);
       }
     }
@@ -636,8 +686,10 @@ function moveWorld(dz) {
 
 function burst(x, y, z, color) {
   for (let i = 0; i < 9; i++) {
-    const m = new THREE.Mesh(BURST_GEO, toon(color));
+    const m = POOL.burst.pop() || new THREE.Mesh(BURST_GEO);
+    m.material = toon(color);
     m.position.set(x, y, z);
+    m.rotation.set(0, 0, 0);
     scene.add(m);
     BURSTS.push({ m, vx: rand(-4, 4), vy: rand(2, 6), vz: rand(-2, 2), life: 0.6 });
   }
@@ -653,7 +705,7 @@ function updateBursts(dt, dz) {
     b.m.rotation.x += dt * 8;
     b.m.rotation.y += dt * 6;
     b.m.scale.setScalar(Math.max(0.001, b.life * 1.6));
-    if (b.life <= 0) { scene.remove(b.m); BURSTS.splice(i, 1); }
+    if (b.life <= 0) { scene.remove(b.m); POOL.burst.push(b.m); BURSTS.splice(i, 1); }
   }
 }
 
@@ -699,6 +751,7 @@ function checkCollisions() {
     h.got = true;
     burst(h.x, h.y, h.z, '#ff5c8a');
     if (!P.shield) { P.shield = true; toast('护盾！'); }
+    else toast('已有护盾');   // 护盾不叠加，给出反馈而不是悄悄吃掉
     beep(600, 1200, 0.25, 'triangle', 0.07);
   }
 }
@@ -819,7 +872,7 @@ function gameOver(o) {
   UI.oBest.textContent = best;
   UI.overMsg.textContent = ({
     fence: '撞到栅栏啦！记得跳起来哦',
-    crate: '撞到箱子啦！要换道才行',
+    crate: '撞到箱子啦！换道或二段跳都能躲哦',
     beam: '没钻过横杆！记得下滑哦'
   })[o.type] || '别灰心，再来一次！';
   UI.hud.classList.remove('on');
@@ -849,17 +902,20 @@ addEventListener('keydown', e => {
   const k = e.code;
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
   if (state !== 'playing') {
-    if ((k === 'Enter' || k === 'Space') && !e.repeat) { e.preventDefault(); confirmKey(); }
+    if (e.repeat) return;   // 长按不触发任何一次性操作
+    if (k === 'Enter') { e.preventDefault(); confirmKey(); }
+    // 游戏结束时 Space 不再直接重开（否则跳跃连点会误触发），只能用 Enter / 按钮 / R 重开
+    else if (k === 'Space' && state !== 'over') { e.preventDefault(); confirmKey(); }
     else if ((k === 'KeyP' || k === 'Escape') && state === 'paused') resumeGame();
-    else if (k === 'KeyR' && !e.repeat && state !== 'menu') startGame();
+    else if (k === 'KeyR' && state !== 'menu' && canRestart()) startGame();
     return;
   }
   switch (k) {
-    case 'ArrowLeft': case 'KeyA': changeLane(-1); break;
-    case 'ArrowRight': case 'KeyD': changeLane(1); break;
+    case 'ArrowLeft': case 'KeyA': if (!e.repeat) changeLane(-1); break;
+    case 'ArrowRight': case 'KeyD': if (!e.repeat) changeLane(1); break;
     case 'ArrowUp': case 'KeyW': case 'Space': if (!e.repeat) jump(); break;
     case 'ArrowDown': case 'KeyS': if (!e.repeat) slide(); break;
-    case 'KeyP': case 'Escape': pauseGame(); break;
+    case 'KeyP': case 'Escape': if (!e.repeat) pauseGame(); break;
     case 'KeyR': if (!e.repeat) startGame(); break;
   }
 });
@@ -881,15 +937,21 @@ addEventListener('pointerup', e => {
   else slide();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+// 窗口失去焦点（切到其他窗口、开发者工具）时也暂停，避免在看不见时撞死
+addEventListener('blur', () => pauseGame());
 
 /* ================= 相机与窗口 ================= */
 function resize() {
   const w = innerWidth, h = innerHeight, a = w / h;
+  // 每次尺寸变化时重新读取像素比（窗口拖到不同 DPI 的屏幕、缩放浏览器时都会触发）
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
   renderer.setSize(w, h);
   camera.aspect = a;
   camera.updateProjectionMatrix();
   // 竖屏时拉远镜头，保证三条车道都在画面内
   camDist = Math.min(13.5, Math.max(7.2, 4.4 / (0.577 * a)));
+  // 暂停时不会每帧重绘，调整尺寸会清空画布，这里补画一帧
+  if (state === 'paused') renderer.render(scene, camera);
 }
 addEventListener('resize', resize);
 resize();
@@ -912,10 +974,12 @@ function updateCamera(dt, runSpeed) {
 }
 
 function updateDecor(dz, dt) {
-  for (const t of TREES) {
-    t.z += dz;
-    if (t.z > DESPAWN_Z) t.z -= TREE_SPAN;
-    t.obj.position.z = t.z;
+  if (dz !== 0) {
+    for (const t of TREES) {
+      t.z += dz;
+      if (t.z > DESPAWN_Z) t.z -= TREE_SPAN;
+    }
+    placeTrees();
   }
   for (const c of CLOUDS) {
     c.z += dz * 0.5;
@@ -966,7 +1030,8 @@ function frame(now) {
 
   hudT += dt;
   if (hudT > 0.1) { hudT = 0; updateHUD(); }
-  renderer.render(scene, camera);
+  // 暂停时画面静止（调整尺寸时 resize() 会补画），不再每帧重绘
+  if (state !== 'paused') renderer.render(scene, camera);
 }
 updateHUD();
 requestAnimationFrame(frame);
