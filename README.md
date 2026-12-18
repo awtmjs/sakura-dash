@@ -8,4 +8,7 @@ Open `index.html` in a modern browser.
 - Up / W / Space: jump (double jump)
 - Down / S: slide under beams
 - P / Esc: pause
+- M: mute / unmute sound (remembered between visits)
+
+Gameplay notes: fences can be jumped over, crates need a lane change, and beams need a slide. Jump and slide presses made just before landing are buffered and still count.
 - Touch: swipe left/right/up/down, tap to jump
