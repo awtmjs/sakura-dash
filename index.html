@@ -2,21 +2,22 @@
 <html lang="zh-CN">
 <head>
 <meta charset="UTF-8">
-<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
 <title>樱花跑酷 · Sakura Dash</title>
 <meta name="claude:search" content="A cute anime-style endless runner (parkour) demo built with Three.js. Run through pastel sakura streets, switch lanes, jump, and slide under beams to collect golden stars and hearts. Works with keyboard or swipes. Also known as a chibi runner or a Subway Surfers-style game.">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet">
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
-html,body{margin:0;height:100%;overflow:hidden;background:#ffd6ea;touch-action:none;user-select:none;-webkit-user-select:none;font-family:"Zen Maru Gothic","Hiragino Maru Gothic ProN","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#6b2d52}
-#c{position:fixed;inset:0;display:block}
+html,body{margin:0;height:100%;overflow:hidden;background:#ffd6ea;user-select:none;-webkit-user-select:none;font-family:"Zen Maru Gothic","Hiragino Maru Gothic ProN","PingFang SC","Microsoft YaHei",system-ui,sans-serif;color:#6b2d52}
+#c{position:fixed;inset:0;display:block;touch-action:none}
+#btnMute{position:fixed;right:12px;bottom:12px;z-index:6;width:48px;height:48px;border:0;border-radius:50%;cursor:pointer;font-size:22px;line-height:48px;padding:0;background:rgba(255,255,255,.92);box-shadow:0 3px 0 #ffb3d1;touch-action:manipulation}
 #hud{position:fixed;left:12px;right:12px;top:12px;display:none;flex-wrap:wrap;gap:8px;align-items:center;pointer-events:none;z-index:2}
 #hud.on{display:flex}
 .chip{background:rgba(255,255,255,.9);border-radius:999px;padding:6px 14px;font-weight:900;font-size:15px;color:#8a3b66;box-shadow:0 3px 0 #ffb3d1;white-space:nowrap;font-family:inherit}
 #shield{display:none;background:#c9f7ff;color:#1f6f80;box-shadow:0 3px 0 #7fdcec}
-#btnPause{margin-left:auto;pointer-events:auto;border:0;cursor:pointer;padding:6px 16px}
-.overlay{position:fixed;inset:0;display:flex;overflow-y:auto;background:rgba(255,238,247,.42);backdrop-filter:blur(3px);z-index:5;padding:34px 16px 16px}
+#btnPause{margin-left:auto;pointer-events:auto;border:0;cursor:pointer;padding:6px 16px;min-width:44px;min-height:44px}
+.overlay{position:fixed;inset:0;display:flex;overflow-y:auto;overscroll-behavior:contain;background:rgba(255,238,247,.62);z-index:5;padding:34px 16px 16px;touch-action:pan-y pinch-zoom}
 .overlay.hidden{display:none}
 .card{position:relative;margin:auto;max-width:min(440px,92vw);width:100%;text-align:center;background:linear-gradient(180deg,#fffafd,#ffe6f2);border:4px solid #fff;border-radius:30px;box-shadow:0 10px 0 #ffb3d1,0 22px 50px rgba(255,110,160,.35);padding:30px 28px 24px}
 .card::before{content:"✿";position:absolute;top:-24px;left:50%;transform:translateX(-50%);font-size:28px;line-height:46px;width:46px;height:46px;color:#ff8fbf;background:#fff;border-radius:50%;box-shadow:0 4px 0 #ffb3d1}
@@ -33,7 +34,7 @@ kbd{background:#fff;border-radius:6px;padding:1px 6px;box-shadow:0 2px 0 #ffb3d1
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:14px 0}
 .stats div{background:#fff;border-radius:16px;padding:8px 4px;box-shadow:0 3px 0 #ffd0e4;font-size:13px;color:#a4537e}
 .stats b{display:block;font-size:22px;color:#ff5c9a}
-.tip{font-size:13px;color:#b5608f;margin:6px 0 0}
+.tip{font-size:13px;color:#8f3f6a;margin:6px 0 0}
 #flash{position:fixed;inset:0;pointer-events:none;opacity:0;z-index:4}
 #flash.show{animation:flashAnim .5s ease-out}
 @keyframes flashAnim{from{opacity:1}to{opacity:0}}
@@ -58,6 +59,7 @@ kbd{background:#fff;border-radius:6px;padding:1px 6px;box-shadow:0 2px 0 #ffb3d1
 </div>
 <div id="flash"></div>
 <div id="toast"></div>
+<button id="btnMute" aria-label="静音" aria-pressed="false" title="静音 (M)">🔊</button>
 
 <div class="overlay" id="menu">
   <div class="card">
@@ -68,7 +70,7 @@ kbd{background:#fff;border-radius:6px;padding:1px 6px;box-shadow:0 2px 0 #ffb3d1
       <kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> 换道<br>
       <kbd>↑</kbd> / <kbd>Space</kbd> 跳跃（可二段跳）<br>
       <kbd>↓</kbd> / <kbd>S</kbd> 滑行，钻过横杆<br>
-      <kbd>P</kbd> 暂停　｜　手机：左右滑换道 · 上滑跳 · 下滑滑行 · 点击跳
+      <kbd>P</kbd> 暂停　<kbd>M</kbd> 静音　｜　手机：左右滑换道 · 上滑跳 · 下滑滑行 · 点击跳
     </div>
     <p class="tip">⭐ 金星加分　💗 爱心获得护盾（可挡一次撞击）</p>
   </div>
@@ -110,6 +112,9 @@ const SCALE = 0.78;
 const BASE_SPEED = 15, EXTRA_SPEED = 18, SPEED_RAMP = 70;
 const SPAWN_Z = -130, DESPAWN_Z = 16, TREE_SPAN = 160, CLOUD_SPAN = 200;
 const BEST_KEY = 'sakuraDashBest';
+const MUTE_KEY = 'sakuraDashMuted';
+const SHAKE_K = matchMedia('(prefers-reduced-motion: reduce)').matches ? 0.3 : 1;   // 减少动态效果时弱化震屏
+const COARSE = matchMedia('(pointer: coarse)').matches;
 
 /* ================= 小工具 ================= */
 const $ = id => document.getElementById(id);
@@ -129,6 +134,7 @@ let state = 'menu';          // menu | playing | paused | over
 let T = 0;                   // 累计时间（仅推进未暂停时）
 let shake = 0, spawnAcc = 0, nextGap = 14, hudT = 0, overAt = -1, lastFree = 1;
 let camDist = 7.2;
+let jumpBuf = 0, slideQueued = false, milestone = 0, coinStreak = 0, lastCoinT = -9, forceRender = true;
 let best = 0;
 try { best = Number(localStorage.getItem(BEST_KEY)) || 0; } catch (e) {}
 
@@ -137,16 +143,18 @@ function resetPlayer() {
   P.x = LANES[1]; P.lane = 1;
   P.y = 0; P.vy = 0; P.onGround = true; P.jumpsLeft = 2;
   P.sliding = 0; P.squash = 1; P.phase = 0; P.fall = 0;
-  P.coins = 0; P.distance = 0; P.shield = false;
+  P.coins = 0; P.distance = 0; P.shield = false; P.bonus = 0;
+  jumpBuf = 0; slideQueued = false;
 }
 resetPlayer();
-const score = () => Math.floor(P.distance) + P.coins * 10;
+const score = () => Math.floor(P.distance) + P.coins * 10 + P.bonus;
 const speedNow = () => BASE_SPEED + Math.min(EXTRA_SPEED, P.distance / SPEED_RAMP);
-const rowGap = () => Math.max(0.42 * speedNow(), 13 - Math.min(1, P.distance / 1000) * 2.5 + Math.random() * 4.5);
+const rowGap = () => Math.max(0.55 * speedNow(), 13 - Math.min(1, P.distance / 1000) * 2.5 + Math.random() * 4.5);
 
 /* ================= 渲染器与场景 ================= */
-const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+// 高分屏手机上 MSAA 叠加 2x 像素比成本很高：高 DPR 时关闭 MSAA，触屏上限 1.5x
+const renderer = new THREE.WebGLRenderer({ canvas: $('c'), antialias: window.devicePixelRatio < 2 });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, COARSE ? 1.5 : 2));
 
 const scene = new THREE.Scene();
 const camera = new THREE.PerspectiveCamera(60, 1, 0.1, 400);
@@ -368,7 +376,7 @@ scene.add(blob);
 
 function updateHero(dt, runSpeed) {
   const tx = LANES[P.lane];
-  P.x += (tx - P.x) * Math.min(1, dt * 12);
+  P.x += (tx - P.x) * Math.min(1, dt * 18);
   hero.position.set(P.x, P.y, 0);
   blob.position.x = P.x;
   const k = 1 - Math.exp(-dt * 16);
@@ -423,10 +431,10 @@ const CANOPY = [[0, 3.4, 0, 1.3], [-0.9, 2.8, 0.3, 0.95], [0.9, 2.9, -0.2, 0.95]
 const BLOSSOM = ['#ffb7d5', '#ffd1e6', '#ffc6dd'];
 function buildTree() {
   const g = new THREE.Group();
-  const trunk = outlined(new THREE.Mesh(TREE_GEO, toon('#d9a0a8')));
+  const trunk = new THREE.Mesh(TREE_GEO, toon('#d9a0a8'));
   trunk.position.y = 1.3; g.add(trunk);
   CANOPY.forEach(([x, y, z, r], i) => {
-    const m = outlined(new THREE.Mesh(CANOPY_GEO, toon(BLOSSOM[i % 3])));
+    const m = new THREE.Mesh(CANOPY_GEO, toon(BLOSSOM[i % 3]));
     m.position.set(x, y, z); m.scale.setScalar(r); g.add(m);
   });
   return g;
@@ -573,7 +581,8 @@ function coinArc(lane, z) {
 function spawnRow(z) {
   const d = Math.min(1, P.distance / 1000);
   const occ = [false, false, false];
-  const r = Math.random();
+  let r = Math.random();
+  if (P.distance < 150) r *= 0.6;   // 前 150m 只出现金星、栅栏、箱子，不出横杆与组合障碍
   if (r < 0.2) {
     coinLine(rndLane(), z);
   } else if (r < 0.4) {
@@ -663,9 +672,11 @@ function stepPhysics(dt) {
   if (!P.onGround) P.vy -= GRAVITY * dt;
   P.y += P.vy * dt;
   if (P.y <= 0 && P.vy <= 0) {
+    const landed = !P.onGround;
     P.y = 0; P.vy = 0;
     P.onGround = true;
     P.jumpsLeft = 2;
+    if (landed) onLand();
   }
   if (P.sliding > 0) {
     P.sliding -= dt;
@@ -676,12 +687,15 @@ function stepPhysics(dt) {
 function checkCollisions() {
   const pb = P.y;
   const pt = pb + (P.sliding > 0 ? SLIDE_H : STAND_H);
+  let absorbed = false;
   for (const o of OBS) {
     if (o.dead) continue;
     if (Math.abs(o.z) > o.d / 2 + HALF_D) continue;
     if (Math.abs(o.x - P.x) > o.w / 2 + HALF_W) continue;
     if (pt <= o.bottom + 0.03 || pb >= o.top - 0.03) continue;
     o.dead = true;
+    if (absorbed) continue;          // 同一瞬间重叠的其他障碍属于同一次撞击，护盾只挡一次
+    if (P.shield) absorbed = true;
     onHit(o);
     if (state !== 'playing') return;
   }
@@ -691,14 +705,18 @@ function checkCollisions() {
     c.got = true;
     P.coins++;
     burst(c.x, c.y, c.z, '#ffd34d');
-    beep(1000, 1500, 0.08, 'square', 0.05);
+    // 连续拾取时音调逐步升高（1 秒内连续拾取）
+    coinStreak = (T - lastCoinT < 1) ? coinStreak + 1 : 0;
+    lastCoinT = T;
+    beep(1000 * Math.pow(1.06, Math.min(coinStreak, 12)), 1500 * Math.pow(1.06, Math.min(coinStreak, 12)), 0.08, 'square', 0.05);
   }
   for (const h of HEARTS) {
     if (h.got || Math.abs(h.z) > 0.95 || Math.abs(h.x - P.x) > 0.95) continue;
     if (pb > h.y + 0.5 || pt < h.y - 0.5) continue;
     h.got = true;
     burst(h.x, h.y, h.z, '#ff5c8a');
-    if (!P.shield) { P.shield = true; toast('护盾！'); }
+    if (P.shield) { P.bonus += 50; toast('护盾已满 +50'); }   // 已有护盾时转为奖励分，不浪费
+    else { P.shield = true; toast('护盾！'); }
     beep(600, 1200, 0.25, 'triangle', 0.07);
   }
 }
@@ -718,11 +736,14 @@ function onHit(o) {
 
 /* ================= 动作 ================= */
 function jump() {
-  if (state !== 'playing' || P.jumpsLeft <= 0) return;
+  if (state !== 'playing') return;
+  if (P.jumpsLeft <= 0) { jumpBuf = 0.12; return; }   // 空中按跳：缓存 0.12s，落地时自动起跳
   P.vy = P.jumpsLeft === 2 ? JUMP_V : DJUMP_V;
   P.jumpsLeft--;
   P.onGround = false;
   P.sliding = 0;
+  slideQueued = false;
+  P.squash = 1.15;   // 起跳拉伸，随后回弹
   if (P.jumpsLeft === 0) beep(660, 1100, 0.14, 'triangle', 0.05);
   else beep(440, 880, 0.16, 'triangle', 0.06);
 }
@@ -733,6 +754,20 @@ function slide() {
     beep(260, 180, 0.12, 'triangle', 0.04);
   } else {
     P.vy = Math.min(P.vy, FAST_FALL);
+    slideQueued = true;   // 空中按下：落地后自动滑行，避免站着撞横杆
+  }
+}
+// 落地：挤压回弹 + 尘埃；落地前已请求的滑行或缓存的跳跃立即执行
+function onLand() {
+  P.squash = 0.8;
+  burst(P.x, 0.05, 0, '#ffd6ea');
+  if (slideQueued) {
+    slideQueued = false;
+    P.sliding = SLIDE_T;
+    beep(260, 180, 0.12, 'triangle', 0.04);
+  } else if (jumpBuf > 0) {
+    jumpBuf = 0;
+    jump();
   }
 }
 function changeLane(d) {
@@ -740,22 +775,47 @@ function changeLane(d) {
 }
 
 /* ================= 音效（WebAudio 合成） ================= */
-let AC = null;
+let AC = null, MASTER = null;
+let muted = false;
+try { muted = localStorage.getItem(MUTE_KEY) === '1'; } catch (e) {}
+// 在用户手势（开始/按键/点击）中创建；Safari 下 suspended 时自动 resume
+function audioCtx() {
+  if (!AC) {
+    AC = new (window.AudioContext || window.webkitAudioContext)();
+    MASTER = AC.createGain();
+    MASTER.gain.value = muted ? 0 : 1;
+    MASTER.connect(AC.destination);
+  }
+  if (AC.state === 'suspended') AC.resume();
+  return AC;
+}
 function beep(f0, f1, dur, type = 'square', vol = 0.06) {
+  if (muted) return;
   try {
-    AC = AC || new (window.AudioContext || window.webkitAudioContext)();
-    const t0 = AC.currentTime;
-    const o = AC.createOscillator(), g = AC.createGain();
+    const ctx = audioCtx();
+    const t0 = ctx.currentTime;
+    const o = ctx.createOscillator(), g = ctx.createGain();
     o.type = type;
     o.frequency.setValueAtTime(f0, t0);
     o.frequency.exponentialRampToValueAtTime(Math.max(1, f1), t0 + dur);
     g.gain.setValueAtTime(vol, t0);
     g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-    o.connect(g).connect(AC.destination);
+    o.connect(g).connect(MASTER);
     o.start(t0);
     o.stop(t0 + dur + 0.02);
   } catch (e) {}
 }
+function setMuted(m) {
+  muted = m;
+  if (MASTER) MASTER.gain.value = m ? 0 : 1;
+  const b = $('btnMute');
+  b.textContent = m ? '🔇' : '🔊';
+  b.setAttribute('aria-pressed', String(m));
+  b.setAttribute('aria-label', m ? '取消静音' : '静音');
+  b.title = (m ? '取消静音' : '静音') + ' (M)';
+  try { localStorage.setItem(MUTE_KEY, m ? '1' : '0'); } catch (e) {}
+}
+setMuted(muted);
 
 /* ================= UI ================= */
 function flash(bg) {
@@ -778,12 +838,24 @@ function updateHUD() {
 }
 
 /* ================= 流程 ================= */
+// 把本局最高分写入存储（开始新局、暂停、关闭页面时都会调用，避免分数丢失）
+function commitBest() {
+  const sc = score();
+  if (sc > best) {
+    best = sc;
+    try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {}
+  }
+}
 function startGame() {
+  commitBest();
+  try { audioCtx(); } catch (e) {}   // 在点击手势中解锁音频
   clearWorld();
   resetPlayer();
   model.rotation.set(0, 0, 0);
   spawnAcc = 0;
   lastFree = 1;
+  milestone = 0; coinStreak = 0; lastCoinT = -9;
+  forceRender = true;
   nextGap = rowGap();
   for (let z = -26; z > SPAWN_Z + 6; z -= rowGap()) spawnRow(z);
   state = 'playing';
@@ -795,24 +867,30 @@ function startGame() {
   updateHUD();
   toast('出发！');
 }
+function setPauseBtn(paused) {
+  const b = $('btnPause');
+  b.textContent = paused ? '▶' : '❚❚';
+  b.setAttribute('aria-label', paused ? '继续' : '暂停');
+}
 function pauseGame() {
   if (state !== 'playing') return;
   state = 'paused';
+  commitBest();
+  setPauseBtn(true);
+  forceRender = true;
   UI.pause.classList.remove('hidden');
 }
 function resumeGame() {
   if (state !== 'paused') return;
   state = 'playing';
+  setPauseBtn(false);
   UI.pause.classList.add('hidden');
 }
 function gameOver(o) {
   state = 'over';
   overAt = performance.now();
+  commitBest();
   const sc = score();
-  if (sc > best) {
-    best = sc;
-    try { localStorage.setItem(BEST_KEY, String(best)); } catch (e) {}
-  }
   UI.oScore.textContent = sc;
   UI.oDist.textContent = Math.floor(P.distance) + 'm';
   UI.oCoins.textContent = P.coins;
@@ -846,17 +924,20 @@ function confirmKey() {
   else if (state === 'paused') resumeGame();
 }
 addEventListener('keydown', e => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;   // 保留浏览器快捷键
   const k = e.code;
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
+  if (k === 'KeyM' && !e.repeat) { setMuted(!muted); return; }
+  if (state === 'playing' && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
   if (state !== 'playing') {
     if ((k === 'Enter' || k === 'Space') && !e.repeat) { e.preventDefault(); confirmKey(); }
     else if ((k === 'KeyP' || k === 'Escape') && state === 'paused') resumeGame();
-    else if (k === 'KeyR' && !e.repeat && state !== 'menu') startGame();
+    else if (k === 'KeyR' && !e.repeat && state !== 'menu') retry();
     return;
   }
   switch (k) {
-    case 'ArrowLeft': case 'KeyA': changeLane(-1); break;
-    case 'ArrowRight': case 'KeyD': changeLane(1); break;
+    // 换道只响应首次按下，长按不会连续跨越多条车道
+    case 'ArrowLeft': case 'KeyA': if (!e.repeat) changeLane(-1); break;
+    case 'ArrowRight': case 'KeyD': if (!e.repeat) changeLane(1); break;
     case 'ArrowUp': case 'KeyW': case 'Space': if (!e.repeat) jump(); break;
     case 'ArrowDown': case 'KeyS': if (!e.repeat) slide(); break;
     case 'KeyP': case 'Escape': pauseGame(); break;
@@ -867,6 +948,8 @@ addEventListener('keydown', e => {
 let touch = null;
 addEventListener('pointerdown', e => {
   if (e.target.closest && e.target.closest('button')) return;
+  if (touch) return;                                    // 多指：只跟踪第一根手指
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
   touch = { id: e.pointerId, x: e.clientX, y: e.clientY };
 });
 addEventListener('pointercancel', () => { touch = null; });
@@ -881,6 +964,9 @@ addEventListener('pointerup', e => {
   else slide();
 });
 document.addEventListener('visibilitychange', () => { if (document.hidden) pauseGame(); });
+addEventListener('blur', () => pauseGame());          // 切换窗口/应用时自动暂停
+addEventListener('pagehide', () => { pauseGame(); commitBest(); });
+bind('btnMute', () => setMuted(!muted));
 
 /* ================= 相机与窗口 ================= */
 function resize() {
@@ -890,6 +976,7 @@ function resize() {
   camera.updateProjectionMatrix();
   // 竖屏时拉远镜头，保证三条车道都在画面内
   camDist = Math.min(13.5, Math.max(7.2, 4.4 / (0.577 * a)));
+  forceRender = true;
 }
 addEventListener('resize', resize);
 resize();
@@ -901,13 +988,14 @@ function updateCamera(dt, runSpeed) {
   camBase.y += (tY - camBase.y) * Math.min(1, dt * 4);
   let jx = 0, jy = 0;
   if (shake > 0) {
-    jx = (Math.random() - 0.5) * shake;
-    jy = (Math.random() - 0.5) * shake * 0.6;
+    jx = (Math.random() - 0.5) * shake * SHAKE_K;
+    jy = (Math.random() - 0.5) * shake * 0.6 * SHAKE_K;
     shake = Math.max(0, shake - dt * 1.8);
   }
   camera.position.set(camBase.x + jx, camBase.y + jy, camDist);
   camera.lookAt(P.x * 0.3, 1.1, -6);
-  const fov = 60 + clamp((runSpeed - BASE_SPEED) * 0.3, 0, 8);
+  // 用当前跑速而非帧内速度：暂停/结束时 FOV 保持不跳变
+  const fov = 60 + clamp((speedNow() - BASE_SPEED) * 0.3, 0, 8);
   if (Math.abs(camera.fov - fov) > 0.05) { camera.fov = fov; camera.updateProjectionMatrix(); }
 }
 
@@ -935,10 +1023,16 @@ function frame(now) {
   const sdt = state === 'paused' ? 0 : dt;
   T += sdt;
 
+  jumpBuf = Math.max(0, jumpBuf - sdt);
+
   const playing = state === 'playing';
   const runSpeed = playing ? speedNow() : (state === 'menu' ? 6 : 0);
   const dz = runSpeed * sdt;
-  if (playing) P.distance += dz;
+  if (playing) {
+    P.distance += dz;
+    const m = Math.floor(P.distance / 500);
+    if (m > milestone) { milestone = m; toast(m * 500 + ' m！'); }
+  }
 
   stepPhysics(sdt);
   updateHero(sdt, runSpeed);
@@ -966,7 +1060,8 @@ function frame(now) {
 
   hudT += dt;
   if (hudT > 0.1) { hudT = 0; updateHUD(); }
-  renderer.render(scene, camera);
+  // 暂停时画面静止：只在首次进入暂停或窗口尺寸变化时重绘一次
+  if (state !== 'paused' || forceRender) { renderer.render(scene, camera); forceRender = false; }
 }
 updateHUD();
 requestAnimationFrame(frame);
