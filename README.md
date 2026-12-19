@@ -8,4 +8,5 @@ Open `index.html` in a modern browser.
 - Up / W / Space: jump (double jump)
 - Down / S: slide under beams
 - P / Esc: pause
+- M: mute / unmute (remembered between visits)
 - Touch: swipe left/right/up/down, tap to jump
