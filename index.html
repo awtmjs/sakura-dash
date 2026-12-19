@@ -71,6 +71,7 @@ kbd{background:#fff;border-radius:6px;padding:1px 6px;box-shadow:0 2px 0 #ffb3d1
       <kbd>P</kbd> 暂停　｜　手机：左右滑换道 · 上滑跳 · 下滑滑行 · 点击跳
     </div>
     <p class="tip">⭐ 金星加分　💗 爱心获得护盾（可挡一次撞击）</p>
+    <p class="tip" id="loadErr" role="alert" style="color:#d43b7a;font-weight:700" hidden></p>
   </div>
 </div>
 
@@ -100,7 +101,24 @@ kbd{background:#fff;border-radius:6px;padding:1px 6px;box-shadow:0 2px 0 #ffb3d1
 </div>
 
 <script type="module">
-import * as THREE from 'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js';
+// three.js 依次尝试多个 CDN；全部失败时在菜单里给出提示，而不是让按钮静默失效
+const THREE_URLS = [
+  'https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.min.js',
+  'https://unpkg.com/three@0.160.0/build/three.module.min.js'
+];
+async function loadThree() {
+  for (const url of THREE_URLS) {
+    try { return await import(url); }
+    catch (err) { console.warn('three.js 加载失败：', url, err); }
+  }
+  return null;
+}
+const THREE = await loadThree();
+if (!THREE) {
+  const msg = document.getElementById('loadErr');
+  if (msg) { msg.textContent = '游戏资源加载失败，请检查网络后刷新页面'; msg.hidden = false; }
+  throw new Error('three.js unavailable');
+}
 
 /* ================= 参数 ================= */
 const LANES = [-2.4, 0, 2.4];
@@ -847,9 +865,12 @@ function confirmKey() {
 }
 addEventListener('keydown', e => {
   const k = e.code;
-  if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
+  // 焦点在按钮上时，Enter/Space 交给浏览器原生 click，由按钮自己的处理函数执行（如暂停中的“重新开始”）
+  const onButton = e.target.tagName === 'BUTTON';
+  const nativeKey = onButton && state !== 'playing' && (k === 'Enter' || k === 'Space');
+  if (!nativeKey && ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Space'].includes(k)) e.preventDefault();
   if (state !== 'playing') {
-    if ((k === 'Enter' || k === 'Space') && !e.repeat) { e.preventDefault(); confirmKey(); }
+    if ((k === 'Enter' || k === 'Space') && !e.repeat && !onButton) { e.preventDefault(); confirmKey(); }
     else if ((k === 'KeyP' || k === 'Escape') && state === 'paused') resumeGame();
     else if (k === 'KeyR' && !e.repeat && state !== 'menu') startGame();
     return;
