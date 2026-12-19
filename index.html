@@ -62,7 +62,7 @@ kbd{background:#fff;border-radius:6px;padding:1px 6px;box-shadow:0 2px 0 #ffb3d1
 <div class="overlay" id="menu">
   <div class="card">
     <div class="logo">樱花跑酷<small>SAKURA DASH</small></div>
-    <p class="sub">可爱的东京街道，冲呀！</p>
+    <p class="sub" id="menuSub">可爱的东京街道，冲呀！</p>
     <button class="btn" id="btnStart">▶ 开始冒险</button>
     <div class="help">
       <kbd>←</kbd> <kbd>→</kbd> / <kbd>A</kbd> <kbd>D</kbd> 换道<br>
@@ -851,7 +851,7 @@ addEventListener('keydown', e => {
   if (state !== 'playing') {
     if ((k === 'Enter' || k === 'Space') && !e.repeat) { e.preventDefault(); confirmKey(); }
     else if ((k === 'KeyP' || k === 'Escape') && state === 'paused') resumeGame();
-    else if (k === 'KeyR' && !e.repeat && state !== 'menu') startGame();
+    else if (k === 'KeyR' && !e.repeat && state !== 'menu' && (state !== 'over' || canRestart())) startGame();
     return;
   }
   switch (k) {
@@ -970,6 +970,19 @@ function frame(now) {
 }
 updateHUD();
 requestAnimationFrame(frame);
+// 模块完整执行到这里才算加载成功（CDN 失败或 WebGL 不可用时不会执行到这里）
+window.__sakuraReady = true;
+</script>
+<script>
+// 普通脚本：模块若未能加载/初始化（CDN 被拦截、无 WebGL），给出提示而不是让按钮静默失效
+window.addEventListener('load', () => {
+  if (window.__sakuraReady) return;
+  const sub = document.getElementById('menuSub');
+  if (sub) {
+    sub.textContent = '加载失败：请检查网络连接，或更换支持 WebGL 的浏览器（Failed to load: check your network or WebGL support）';
+    sub.style.color = '#d43b7a';
+  }
+});
 </script>
 </body>
 </html>
